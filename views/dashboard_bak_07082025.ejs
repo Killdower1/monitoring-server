@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Monitoring Dashboard</title>
+  <style>
+    body { font-family: sans-serif; background: #111; color: white; padding: 20px; }
+    .screenshot-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 15px;
+    }
+    .screenshot-box {
+      background: #222;
+      padding: 10px;
+      border-radius: 8px;
+    }
+    .screenshot-box img {
+      width: 100%;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .delayed {
+      border: 2px solid red;
+      background: #331111;
+    }
+    .multiselect-container {
+      margin-bottom: 20px;
+      position: relative;
+      width: 300px;
+    }
+    .multiselect-dropdown {
+      background: #222;
+      border: 1px solid #555;
+      padding: 8px;
+      cursor: pointer;
+      border-radius: 4px;
+    }
+    .dropdown-options {
+      display: none;
+      position: absolute;
+      top: 100%;
+      left: 0;
+      width: 100%;
+      background: #333;
+      border: 1px solid #555;
+      padding: 10px;
+      max-height: 200px;
+      overflow-y: auto;
+      z-index: 10;
+    }
+    .dropdown-options label {
+      display: block;
+      margin-bottom: 5px;
+    }
+
+    /* Zoom modal */
+    #zoomModal {
+      display: none;
+      position: fixed;
+      z-index: 100;
+      left: 0; top: 0;
+      width: 100vw;
+      height: 100vh;
+      background-color: rgba(0, 0, 0, 0.85);
+      justify-content: center;
+      align-items: center;
+    }
+    #zoomModal img {
+      max-width: 90%;
+      max-height: 90%;
+      border: 4px solid white;
+      border-radius: 10px;
+    }
+  </style>
+</head>
+<body>
+  <h2>Monitoring Dashboard - Total Outlet: <span id="outletCount">0</span></h2>
+
+  <div class="multiselect-container">
+    <div class="multiselect-dropdown" onclick="toggleDropdown()">Pilih Area (<span id="selectedCount">0</span>)</div>
+    <div class="dropdown-options" id="dropdown-options">
+      <% areas.sort().forEach(area => { %>
+        <label><input type="checkbox" value="<%= area %>" onchange="updateSelected()"> <%= area %></label>
+      <% }) %>
+    </div>
+  </div>
+
+  <div id="grid" class="screenshot-grid"></div>
+
+  <!-- Zoom Modal -->
+  <div id="zoomModal" onclick="closeZoom()">
+    <img id="zoomedImg" src="" />
+  </div>
+
+  <script>
+    const eventSource = new EventSource('/events');
+    let lastDataKey = '';
+
+    eventSource.onmessage = function (event) {
+      try {
+        const data = JSON.parse(event.data);
+        if (!Array.isArray(data) || data.length === 0) return;
+
+        const key = data.map(d => `${d.outlet_id}-${d.filename}-${d.updated_at}`).join('|');
+        if (key === lastDataKey) return;
+        lastDataKey = key;
+
+        renderScreenshots(data);
+      } catch (e) {
+        console.error("❌ Gagal parse SSE:", e);
+      }
+    };
+
+    function renderScreenshots(data) {
+      const now = Date.now();
+      const grid = document.getElementById('grid');
+      const selectedAreas = Array.from(document.querySelectorAll('#dropdown-options input[type=checkbox]'))
+                                .filter(c => c.checked)
+                                .map(c => c.value);
+
+      const delayed = [], normal = [];
+      let totalShown = 0;
+      grid.innerHTML = '';
+
+      data.sort((a, b) => a.outlet_id.localeCompare(b.outlet_id));
+      data.forEach(row => {
+        if (selectedAreas.length > 0 && !selectedAreas.includes(row.area)) return;
+
+        const updatedAt = new Date(row.updated_at.replace(' ', 'T')).getTime();
+        const isDelayed = now - updatedAt > 15 * 60 * 1000;
+        const wibTime = new Date(updatedAt).toLocaleTimeString('id-ID', { hour12: false });
+
+        const box = document.createElement('div');
+        box.className = 'screenshot-box';
+        if (isDelayed) box.classList.add('delayed');
+        box.innerHTML = `
+          <h4>${row.outlet_id} (${row.area})</h4>
+          <img src="/uploads/${row.filename}" onclick="zoomImage('/uploads/${row.filename}')" />
+          <p>Diambil: ${wibTime} WIB</p>
+        `;
+
+        if (isDelayed) delayed.push(box);
+        else normal.push(box);
+        totalShown++;
+      });
+
+      [...delayed, ...normal].forEach(box => grid.appendChild(box));
+      document.getElementById('outletCount').textContent = totalShown;
+    }
+
+    function toggleDropdown() {
+      const dropdown = document.getElementById('dropdown-options');
+      dropdown.style.display = dropdown.style.display === 'block' ? 'none' : 'block';
+    }
+
+    function updateSelected() {
+      const selected = document.querySelectorAll('#dropdown-options input:checked');
+      document.getElementById('selectedCount').textContent = selected.length;
+    }
+
+    document.addEventListener('click', function (event) {
+      const container = document.querySelector('.multiselect-container');
+      if (!container.contains(event.target)) {
+        document.getElementById('dropdown-options').style.display = 'none';
+      }
+    });
+
+    // Zoom
+    function zoomImage(src) {
+      const modal = document.getElementById('zoomModal');
+      const img = document.getElementById('zoomedImg');
+      img.src = src;
+      modal.style.display = 'flex';
+    }
+
+    function closeZoom() {
+      document.getElementById('zoomModal').style.display = 'none';
+    }
+  </script>
+</body>
+</html>
