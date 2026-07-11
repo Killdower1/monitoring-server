@@ -7,3 +7,5 @@ log.txt
 out.log
 *.log
 .env
+*.bak*
+server_bak*
